@@ -613,8 +613,10 @@ def tsx_bullet_list(raw, heading):
     at = raw.find(heading)
     if at == -1:
         raise AppReadError("cannot find %r in app/privacy-policy.tsx" % heading)
-    block = re.search(r"(?s)<Text style=\{styles\.paragraph\}>(.*?)</Text>",
-                      raw[at:])
+    # <Text> or <AppText>: the app's AppText codemod (main 26ea2909) moved the policy onto AppText.
+    block = re.search(
+        r"(?s)<(?:App)?Text style=\{styles\.paragraph\}>(.*?)</(?:App)?Text>",
+        raw[at:])
     if not block:
         raise AppReadError("no paragraph follows %r in "
                            "app/privacy-policy.tsx" % heading)
@@ -638,18 +640,33 @@ def tsx_bullet_list(raw, heading):
     return bullets
 
 
+# One bold processor name in section 6, then its colon. The tag is <Text> or <AppText> (the AppText
+# codemod, main 26ea2909, turned every <Text> in the policy into <AppText>, and this pattern then
+# found no processor at all). The name is bare text, or the English first argument of a
+# {tl('...')} / {tl("...")} (or t()) call inside the tag. The colon must come AFTER the closing
+# tag: section 7's bold labels carry their colon inside the string ({t('Consent:', ...)}), so
+# requiring it outside keeps them out of the processor list.
+PROCESSOR_ENTRY = re.compile(
+    r"""•\s*<(?:App)?Text\s+style=\{styles\.bold\}>\s*"""
+    r"""(?:\{\s*tl?\(\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")[^}]*\}|([^<{]+?))"""
+    r"""\s*</(?:App)?Text>\s*:""",
+    re.S,
+)
+
+
 def parse_app_processors(raw):
     """The bold processor names in the app's section 6 recipient list."""
     at = raw.find("This is the complete list of our processors.")
     if at == -1:
         raise AppReadError("cannot find the complete-list sentence that "
                            "introduces the app's processor list")
-    names = re.findall(
-        r"•\s*<Text style=\{styles\.bold\}>([^<]+)</Text>\s*:", raw[at:]
-    )
+    names = []
+    for match in PROCESSOR_ENTRY.finditer(raw[at:]):
+        name = next(g for g in match.groups() if g is not None)
+        names.append(html.unescape(unescape_js_string(name)).strip())
     if not names:
         raise AppReadError("the app's section 6 lists no processors")
-    return [html.unescape(n).strip() for n in names]
+    return names
 
 
 def parse_app_emails(raw, entity):
@@ -932,6 +949,14 @@ SELF_TEST_CASES = [
         ["The real bullet"],
     ),
     (
+        "tl('- ...') bullets in an <AppText> paragraph (main 26ea2909)",
+        "<Text>H</Text>\n<AppText style={styles.paragraph}>\n"
+        "  {tl(\n    '- Your email address',\n    '- Do sheoladh r\u00edomhphoist',\n  )}{'\\n'}\n"
+        "  {tl('- Bills you add', '- Bill\u00ed')}\n"
+        "</AppText>",
+        ["Your email address", "Bills you add"],
+    ),
+    (
         "an escaped quote inside a single-quoted tl argument",
         "<Text>H</Text>\n<Text style={styles.paragraph}>\n"
         "  {tl('- The app\\'s settings', '- Socruithe na haipe')}\n"
@@ -941,9 +966,62 @@ SELF_TEST_CASES = [
 ]
 
 
+PROCESSOR_LEAD = "This is the complete list of our processors."
+
+PROCESSOR_SELF_TEST_CASES = [
+    # (name, the section 6 source, the processor names expected)
+    (
+        "processors: bare names in <Text> (the form before the AppText codemod)",
+        PROCESSOR_LEAD + "\n<Text style={styles.paragraph}>\n"
+        "  \u2022 <Text style={styles.bold}>Supabase</Text>:{' '}\n  {t('our database', 'ar')}\n"
+        "  {'\\n'}\u2022 <Text style={styles.bold}>Apple</Text>:{' '}\n</Text>",
+        ["Supabase", "Apple"],
+    ),
+    (
+        "processors: bare names in <AppText> (main 26ea2909)",
+        PROCESSOR_LEAD + "\n<AppText style={styles.paragraph}>\n"
+        "  \u2022 <AppText style={styles.bold}>Supabase</AppText>:{' '}\n"
+        "  {'\\n'}\u2022 <AppText style={styles.bold}>RevenueCat</AppText>:{' '}\n</AppText>",
+        ["Supabase", "RevenueCat"],
+    ),
+    (
+        "processors: tl('...') names in single quotes, the Irish ignored",
+        PROCESSOR_LEAD + "\n<AppText style={styles.paragraph}>\n"
+        "  \u2022 <AppText style={styles.bold}>{tl('Sentry', 'Sentry')}</AppText>:{' '}\n"
+        "  {'\\n'}\u2022 <AppText style={styles.bold}>{tl('Microsoft', 'Microsoft')}</AppText>:{' '}\n</AppText>",
+        ["Sentry", "Microsoft"],
+    ),
+    (
+        "processors: tl(\"...\") names in double quotes",
+        PROCESSOR_LEAD + "\n<AppText style={styles.paragraph}>\n"
+        "  \u2022 <AppText style={styles.bold}>{tl(\"Resend\", \"Resend\")}</AppText>:{' '}\n"
+        "  {'\\n'}\u2022 <AppText style={styles.bold}>{tl(\"Expo\", \"Expo\")}</AppText>:{' '}\n</AppText>",
+        ["Resend", "Expo"],
+    ),
+    (
+        "processors: section 7's bold labels, colon inside the string, are not processors",
+        PROCESSOR_LEAD + "\n<AppText style={styles.paragraph}>\n"
+        "  \u2022 <AppText style={styles.bold}>Google</AppText>:{' '}\n</AppText>\n"
+        "<AppText style={styles.paragraph}>\n"
+        "  \u2022 <AppText style={styles.bold}>{t('Consent:', 'Toili\u00fa:')}</AppText>{' '}\n</AppText>",
+        ["Google"],
+    ),
+]
+
+
 def self_test():
-    """Runs the bullet parser over each form the app has written. Exit 0 if all pass, 1 if not."""
+    """Runs the app-text parsers over each form the app has written. Exit 0 if all pass, 1 if not."""
     failures = 0
+    for name, source, expected in PROCESSOR_SELF_TEST_CASES:
+        try:
+            got = parse_app_processors(source)
+        except AppReadError as error:
+            got = "AppReadError: %s" % error
+        if got == expected:
+            print("ok   %s" % name)
+        else:
+            failures += 1
+            print("FAIL %s\n     expected %r\n     got      %r" % (name, expected, got))
     for name, source, expected in SELF_TEST_CASES:
         try:
             got = tsx_bullet_list(source, "<Text>H</Text>")
@@ -965,7 +1043,8 @@ def self_test():
     if failures:
         print("check-site self-test: %d case(s) failed" % failures)
     else:
-        print("check-site self-test: all %d cases passed" % (len(SELF_TEST_CASES) + 1))
+        print("check-site self-test: all %d cases passed"
+              % (len(PROCESSOR_SELF_TEST_CASES) + len(SELF_TEST_CASES) + 1))
     return 1 if failures else 0
 
 
