@@ -17,6 +17,8 @@ is the source of truth for what these pages may say:
     python tools/check-site.py --app ../briq
     python tools/check-site.py <folder> --app <app folder>
 
+    python tools/check-site.py --self-test   # the app-text parser against each form it reads
+
 Without --app the site is checked on its own, exactly as before, and the
 cross-checks print a line saying they were skipped. With it, the controller
 identity, the contact addresses, the privacy date, the processor list, the
@@ -559,12 +561,55 @@ def parse_privacy_last_updated(app_root):
     return "%d %s %d" % (day, MONTHS[month - 1], year)
 
 
+# The first argument of a tl( call, in single or double quotes, escapes allowed. The app's legal
+# screens write each translatable string as tl('English', 'Irish'), and the English may sit on the
+# same line as `tl(` or on the next one.
+TL_FIRST_ARG = re.compile(
+    r"""\btl\(\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")""",
+    re.S,
+)
+
+
+def unescape_js_string(value):
+    """Undo the escapes a single- or double-quoted JS string literal can carry here."""
+    return re.sub(r"\\(['\"\\])", r"\1", value)
+
+
+def tl_bullets(block):
+    """The '- ' bullets written as tl('- English', '- Irish') or tl("- English", ...).
+
+    ⚠️ ONLY THE FIRST ARGUMENT, THE ENGLISH, IS READ. The Irish argument also starts with '- ',
+    and the site is compared against the English: reading both would list every bullet twice,
+    once in each language.
+    """
+    bullets = []
+    for match in TL_FIRST_ARG.finditer(block):
+        value = match.group(1) if match.group(1) is not None else match.group(2)
+        value = unescape_js_string(value)
+        if not value.startswith("- "):
+            continue
+        bullets.append(re.sub(r"\s+", " ", html.unescape(value[2:])).strip())
+    return bullets
+
+
 def tsx_bullet_list(raw, heading):
     """The '- ' bullets of the paragraph that follows a heading in the policy.
 
-    The app writes a list as one <Text> whose lines each begin with '- ' and
-    end with {'\\n'}. Returns the bullets as plain text.
+    Two forms, and a paragraph uses one or the other:
+      - a bare line in the <Text> that begins with '- ' and ends with {'\\n'}, which is how the
+        app wrote its lists before the Irish translation; and
+      - tl('- English', '- Irish') or tl("- English", ...), which is how it writes them since the
+        legal documents went behind LEGAL_IRISH_REVIEWED: each bullet is one tl( call and no line
+        of the paragraph begins with '- ' at all.
+    Returns the English bullets as plain text.
+
+    ⚠️ BLOCK COMMENTS ARE REMOVED BEFORE THE HEADING IS SEARCHED FOR. The policy's header comment
+    quotes '5. How We Use Your Information' as a test anchor, so the first occurrence of the heading
+    was inside a comment, and the paragraph found after it was section 1's, which has no bullets.
+    Only /* */ blocks (JSDoc and JSX {/* */} alike) are removed: a // line comment cannot be told
+    from the // in a URL by a regex, and no heading is quoted in one.
     """
+    raw = re.sub(r"(?s)/\*.*?\*/", "", raw)
     at = raw.find(heading)
     if at == -1:
         raise AppReadError("cannot find %r in app/privacy-policy.tsx" % heading)
@@ -573,6 +618,9 @@ def tsx_bullet_list(raw, heading):
     if not block:
         raise AppReadError("no paragraph follows %r in "
                            "app/privacy-policy.tsx" % heading)
+    translated = tl_bullets(block.group(1))
+    if translated:
+        return translated
     bullets = []
     for line in block.group(1).splitlines():
         line = line.strip()
@@ -848,6 +896,79 @@ def check_against_app(root, html_files, app):
                   app["purposes"], "app/privacy-policy.tsx 5")
 
 
+SELF_TEST_CASES = [
+    # (name, the policy source around one heading, the bullets expected)
+    (
+        "bare '- ' lines (the pre-translation form)",
+        "<Text>H</Text>\n<Text style={styles.paragraph}>\n"
+        "  - Your email address{'\\n'}\n"
+        "  - Your <Text style={styles.bold}>name</Text>\n"
+        "</Text>",
+        ["Your email address", "Your name"],
+    ),
+    (
+        "tl('- ...') in single quotes, English on the next line, Irish ignored",
+        "<Text>H</Text>\n<Text style={styles.paragraph}>\n"
+        "  {tl(\n    '- Your email address, to create your account',\n"
+        "    '- Do sheoladh r\u00edomhphoist',\n  )}{'\\n'}\n"
+        "  {tl('- Profile information you choose to provide', '- Faisn\u00e9is phr\u00f3if\u00edle')}\n"
+        "</Text>",
+        ["Your email address, to create your account",
+         "Profile information you choose to provide"],
+    ),
+    (
+        "tl(\"- ...\") in double quotes, with an apostrophe inside",
+        "<Text>H</Text>\n<Text style={styles.paragraph}>\n"
+        "  {tl(\n    \"- Your child's age band\",\n    \"- Banda aoise do linbh\",\n  )}{'\\n'}\n"
+        "  {tl(\"- Bills you add\", \"- Bill\u00ed a chuireann t\u00fa leis\")}\n"
+        "</Text>",
+        ["Your child's age band", "Bills you add"],
+    ),
+    (
+        "the heading quoted in a block comment first is skipped for the real one",
+        "/**\n * `'<Text>H</Text>'` is a test anchor.\n */\n"
+        "<Text style={styles.paragraph}>\n  {tl('Section one prose', 'Prós')}\n</Text>\n"
+        "<Text>H</Text>\n<Text style={styles.paragraph}>\n  {tl('- The real bullet', '- An fhíor-phointe')}\n</Text>",
+        ["The real bullet"],
+    ),
+    (
+        "an escaped quote inside a single-quoted tl argument",
+        "<Text>H</Text>\n<Text style={styles.paragraph}>\n"
+        "  {tl('- The app\\'s settings', '- Socruithe na haipe')}\n"
+        "</Text>",
+        ["The app's settings"],
+    ),
+]
+
+
+def self_test():
+    """Runs the bullet parser over each form the app has written. Exit 0 if all pass, 1 if not."""
+    failures = 0
+    for name, source, expected in SELF_TEST_CASES:
+        try:
+            got = tsx_bullet_list(source, "<Text>H</Text>")
+        except AppReadError as error:
+            got = "AppReadError: %s" % error
+        if got == expected:
+            print("ok   %s" % name)
+        else:
+            failures += 1
+            print("FAIL %s\n     expected %r\n     got      %r" % (name, expected, got))
+    # And a paragraph with neither form is still refused, not read as empty.
+    try:
+        tsx_bullet_list("<Text>H</Text>\n<Text style={styles.paragraph}>\n  {tl('Prose', 'Pr\u00f3s')}\n</Text>",
+                        "<Text>H</Text>")
+        failures += 1
+        print("FAIL a paragraph with no bullets was accepted")
+    except AppReadError:
+        print("ok   a paragraph with no bullets is refused")
+    if failures:
+        print("check-site self-test: %d case(s) failed" % failures)
+    else:
+        print("check-site self-test: all %d cases passed" % (len(SELF_TEST_CASES) + 1))
+    return 1 if failures else 0
+
+
 def main(argv):
     # Failure messages contain Bríq, so do not let a legacy console codepage
     # turn a real failure into a UnicodeEncodeError.
@@ -872,6 +993,8 @@ def main(argv):
         elif arg in ("-h", "--help"):
             print(__doc__)
             return 0
+        elif arg == "--self-test":
+            return self_test()
         elif arg.startswith("-"):
             print("check-site: unknown option %s" % arg, file=sys.stderr)
             return 2
