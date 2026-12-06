@@ -50,5 +50,13 @@ jobs:
         # pass, but failing here says why in one line instead of a parse error.
         run: test -f vendor/app-legal.json
 
+      - name: Self-test the app-text parser
+        # The parser reads the app's privacy bullets in every form the app has written them:
+        # bare '- ' lines, tl('- ...') and tl("- ..."), a heading quoted in a comment, escaped
+        # quotes, and a paragraph with no bullets refused. CI reads the vendored extract, so
+        # without this step a parser regression would stay hidden until a developer ran --app
+        # against the app checkout. Exits 1 on any failed case.
+        run: python3 tools/check-site.py --self-test
+
       - name: Run the site checks against the app's legal text
         run: python3 tools/check-site.py --app vendor/app-legal.json
