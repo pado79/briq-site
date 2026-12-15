@@ -8,16 +8,16 @@
     "Financial information you enter: income and tax details, budgets, transactions, savings goals, debts, insurance policies and bills",
     "A first name and an age band for each child profile you set up in Kids Zone"
   ],
-  "date": "12 December 2026",
+  "date": "15 December 2026",
   "emails": [
     "privacy@briq.ie",
     "support@briq.ie"
   ],
   "entity": {
     "contactEmail": "privacy@briq.ie",
-    "name": "Patrick Carroll",
-    "postalAddress": null,
-    "registrationNumber": null
+    "name": "Bríq Technologies Limited",
+    "postalAddress": "20 Harcourt Street, Dublin 2",
+    "registrationNumber": "832731"
   },
   "processors": [
     "Supabase",
@@ -40,6 +40,6 @@
     "Keep the app and your account secure",
     "Comply with legal obligations"
   ],
-  "terms_date": "5 December 2026",
+  "terms_date": "15 December 2026",
   "terms_kids_item": "Managing Kids Zone profiles"
 }
