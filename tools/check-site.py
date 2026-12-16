@@ -347,6 +347,26 @@ AUTH_FORWARDER_MARKERS = (
     ("var ALLOWED = ['reset-password', 'callback']", "the route allow-list"),
     ("window.location.pathname", "the pathname read that picks the route"),
     ("'briq://auth/' + path", "the custom-scheme target"),
+    # Device test B23, iPhone build 74. The three below are the fix, and each is
+    # load-bearing: without the phone arm a phone falls back to the desktop text
+    # under iOS's "Open in Bríq?" dialog; without the refused-link arm and its
+    # early return, a used or expired link is forwarded to the app with nothing in
+    # it, or a computer tells the person to try their phone with a dead link.
+    ('<div id="retry" hidden>', "the phone arm, with its Open Bríq link"),
+    ('<div id="used" hidden>', "the arm for a link Supabase refused"),
+    ("if (linkRefused()) {", "the check that stops the forward on a refused link"),
+)
+
+#: Fragments the forwarder must NOT carry. The desktop text is the page's default
+#: and the script must never bring it back: on a phone that is the B23 defect.
+#: And the refused-link check reads two names and no other, so the one time code
+#: is never read by name.
+AUTH_FORWARDER_FORBIDDEN = (
+    ("show('stuck')", "the script showing the desktop text"),
+    ("getElementById('stuck').hidden = false", "the script showing the desktop text"),
+    ("visibilityState", "a visibility check, which iOS's dialog defeats"),
+    ("get('code')", "a read of the one time code"),
+    ('get("code")', "a read of the one time code"),
 )
 
 
@@ -400,6 +420,15 @@ def check_auth_forwarders(root, html_files):
                 fail(rel, line,
                      "has lost %s (%r). Without it this page is not a forwarder."
                      % (what, marker))
+
+        for needle, what in AUTH_FORWARDER_FORBIDDEN:
+            if needle in raw:
+                line = 1
+                for n, l in enumerate(raw.splitlines(), 1):
+                    if needle in l:
+                        line = n
+                        break
+                fail(rel, line, "carries %s (%r)." % (what, needle))
 
     # Byte-identical, with /auth/index.html as the reference.
     reference = present.get("auth/index.html")
@@ -805,7 +834,7 @@ def check_against_app(root, html_files, app):
     )
     # A line that states who the controller is must state the app's
     # controller. Without this, renaming the controller in the app (which is
-    # what happens the day Bríq Limited is incorporated) leaves every page
+    # what happens the day Bríq Technologies Limited is incorporated) leaves every page
     # naming a person who is no longer responsible, and nothing notices.
     states_controller = re.compile(
         r"data controller|<strong>Developer:</strong>", re.IGNORECASE

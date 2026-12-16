@@ -24,12 +24,19 @@
   browser shows about:blank: no page, no message, nothing to tell the person what went wrong or
   what to do instead. This page is what they see instead.
 
-  ⚠️ IT NEVER READS, LOGS OR STORES THE TOKEN, AND THAT IS THE WHOLE DESIGN RULE HERE. The one
-  time code arrives in the query string. This page passes location.search and location.hash to
-  the app UNREAD and UNPARSED, as opaque text. It does not look inside them, does not put them
-  in the DOM, does not send them anywhere, and does not keep them. There is no analytics, no
-  third party script, no font, no image and no cookie on this page. Every byte is served from
-  this repository.
+  ⚠️ EXACTLY WHAT THIS PAGE READS, AND THAT IS THE WHOLE DESIGN RULE HERE. It reads four things
+  and nothing else:
+    1. location.pathname, checked against a fixed list of two routes;
+    2. the browser's user agent, to tell a phone from a desktop;
+    3. the VALUES OF TWO QUERY NAMES ONLY, `error` and `error_code`, from the query string and from
+       the hash. Supabase puts these on a link it has refused, such as one already used or out of
+       date. They are tested for presence and never shown, logged or stored;
+    4. nothing else. The one time code is never read by name. location.search and location.hash
+       are passed to the app UNREAD, as opaque text, in the briq:// target.
+  That target is put in two places: window.location, which hands it to the app, and the href of
+  the "Open Bríq" link, so a person can hand it over again with one tap. It is not written into
+  any visible text, not sent anywhere and not kept. There is no analytics, no third party script,
+  no font, no image and no cookie on this page. Every byte is served from this repository.
 
   ⚠️ AND THERE IS NO SERVER TO LEAK TO EITHER. This is a static page on GitHub Pages. A query
   string does reach the hosting provider's request log, which is why the forward happens in the
@@ -41,6 +48,13 @@
   __tests__/repo/appLinksDeclarations.test.ts in the app repository is a gate that keeps them
   removed. So this https URL can never be handed to the app by the operating system. It is a
   waypoint whose only job is to bounce to briq:// in JavaScript, which needs no domain claim.
+
+  THE FOUR STATES. Exactly one of these shows at a time.
+    #waiting  a phone, while the forward is attempted;
+    #retry    a phone, two seconds later: the Open Bríq link;
+    #used     any device, when the link carries `error` or `error_code`. The page then does NOT
+              forward, because there is nothing left in the link for the app to use;
+    #stuck    a desktop, a path this page does not forward, or no JavaScript at all.
 -->
 <style>
   /* Inline, so the page still reads if style.css fails: this is a page people reach when
@@ -50,7 +64,11 @@
   .auth-wrap p { margin: 0 0 1rem; }
   .auth-wrap .ga { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid #ccc; }
   .auth-wrap .quiet { color: #5a5a5a; font-size: 0.95rem; }
-  #waiting[hidden], #stuck[hidden] { display: none; }
+  /* The link colour from style.css, so it keeps that sheet's measured contrast in both schemes.
+     44px is the minimum touch target. */
+  .auth-wrap a.open-app { display: inline-block; min-height: 44px; padding: 0.7rem 1.25rem;
+    border: 2px solid currentColor; border-radius: 0.5rem; font-weight: 600; text-decoration: none; }
+  #waiting[hidden], #retry[hidden], #used[hidden], #stuck[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -71,10 +89,41 @@
   </div>
 
   <!--
-    The message for a desktop, and for a phone where the app did not open within two seconds.
-    ⚠️ IT IS THE DEFAULT STATE RATHER THAN A FALLBACK THE SCRIPT HAS TO REACH. With JavaScript
-    off, or if the script throws, this is what the page already says, which is the right answer
-    for a desktop and an honest one for a phone.
+    A phone, two seconds after the forward. ⚠️ THIS REPLACED THE DESKTOP TEXT ON PHONES (device
+    test B23, iPhone build 74). iOS asks "Open in Bríq?" before it hands a custom scheme to an
+    app, and while that dialog is up the page is still VISIBLE, so a visibility check could not
+    tell "the app took over" from "nothing happened". The timer fired under the dialog and told a
+    person holding the phone to open the link on their phone. This arm is true either way: if the
+    app opened, it is a spare button; if it did not, it is the way in.
+  -->
+  <div id="retry" hidden>
+    <p>If Bríq didn't open, tap the button below.</p>
+    <p><a class="open-app" href="#">Open Bríq</a></p>
+
+    <div class="ga">
+      <p>Murar osclaíodh Bríq, tapáil an cnaipe thíos.</p>
+      <p><a class="open-app" href="#" lang="ga">Oscail Bríq</a></p>
+    </div>
+  </div>
+
+  <!--
+    A link Supabase has refused: it carries `error` or `error_code` instead of a code. This is a
+    confirmation link opened a second time, as on a computer after the phone has used it, or one
+    that has run out of time. Shown on any device, and the page does not forward.
+  -->
+  <div id="used" hidden>
+    <p>This link has already been used or has expired. If you've already confirmed your email, open Bríq and sign in.</p>
+
+    <div class="ga">
+      <p>Úsáideadh an nasc seo cheana nó tá sé imithe in éag. Má tá do ríomhphost deimhnithe agat cheana, oscail Bríq agus sínigh isteach.</p>
+    </div>
+  </div>
+
+  <!--
+    The message for a desktop. ⚠️ IT IS THE DEFAULT STATE RATHER THAN A FALLBACK THE SCRIPT HAS TO
+    REACH. With JavaScript off, or if the script throws, this is what the page already says, which
+    is the right answer for a desktop and an honest one for a phone. The script never brings it
+    back on a phone.
   -->
   <div id="stuck">
     <p>Open this link on the phone where Bríq is installed.</p>
@@ -98,6 +147,35 @@
   'use strict';
 
   var ALLOWED = ['reset-password', 'callback'];
+  var STATES = ['waiting', 'retry', 'used', 'stuck'];
+
+  function show(id) {
+    for (var i = 0; i < STATES.length; i++) {
+      document.getElementById(STATES[i]).hidden = STATES[i] !== id;
+    }
+  }
+
+  /*
+   * ⚠️ ONLY `error` AND `error_code` ARE READ, AND ONLY FOR WHETHER THEY ARE THERE. Supabase
+   * sends a refused link back with these names in the query string, or in the hash on the older
+   * flow, so both are looked at. No other name is asked for, so the one time code is never read.
+   */
+  function linkRefused() {
+    var parts = [window.location.search, window.location.hash.replace(/^#/, '')];
+    for (var i = 0; i < parts.length; i++) {
+      var query = new URLSearchParams(parts[i]);
+      if (query.get('error') || query.get('error_code')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  if (linkRefused()) {
+    // Nothing in the link for the app to use, so no forward: say so, on any device.
+    show('used');
+    return;
+  }
 
   // Everything after /auth/, without a trailing slash. "" for /auth/ itself.
   var path = window.location.pathname
@@ -119,21 +197,21 @@
    */
   var target = 'briq://auth/' + path + window.location.search + window.location.hash;
 
-  document.getElementById('stuck').hidden = true;
-  document.getElementById('waiting').hidden = false;
+  var links = document.querySelectorAll('a.open-app');
+  for (var i = 0; i < links.length; i++) {
+    links[i].href = target;
+  }
+
+  show('waiting');
 
   /*
-   * ⚠️ IF THE APP OPENS, THIS PAGE IS BACKGROUNDED AND THE TIMER SHOULD NOT FIRE. Two seconds,
-   * as specified. `visibilityState` is the check that tells "the app took over" from "nothing
-   * happened", and without it a phone that DID open the app would come back to an error message
-   * when the user returned to the browser.
+   * ⚠️ TWO SECONDS, THEN THE OPEN BRÍQ LINK, WHETHER OR NOT THE PAGE IS VISIBLE. The desktop text
+   * is never shown on a phone. There is no automatic second forward when the person comes back
+   * to the browser: on iOS that would raise "Open in Bríq?" again every time they looked at the
+   * page. The link does it when they choose to.
    */
   window.setTimeout(function () {
-    if (document.visibilityState === 'hidden') {
-      return;
-    }
-    document.getElementById('waiting').hidden = true;
-    document.getElementById('stuck').hidden = false;
+    show('retry');
   }, 2000);
 
   window.location.href = target;
