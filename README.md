@@ -14,6 +14,7 @@ exactly as they are committed, and `CNAME` binds the custom domain.
 | https://briq.ie/privacy/ | `privacy/index.html` |
 | https://briq.ie/terms/ | `terms/index.html` |
 | https://briq.ie/delete-account/ | `delete-account/index.html` |
+| https://briq.ie/stop-enquiries/ | `stop-enquiries/index.html` |
 | any unknown path | `404.html` |
 
 Two images are served for the app's broker emails (`send-broker-enquiry` and
@@ -28,6 +29,12 @@ scans with a phone:
 Both are QR codes at error correction level M, 8 pixels a module with a
 4-module quiet zone. The emails link to these exact URLs, so do not move or
 rename them; regenerate them only if a store link changes.
+
+`stop-enquiries/` is the opt-out page for brokers whose email address the app
+took from a Brokers Ireland directory. Every enquiry to such an address links
+to it as `https://briq.ie/stop-enquiries/?t=<token>`, so do not move it.
+Opening the page changes nothing; its button POSTs the token to the app's
+`broker-email-optout` function, which deletes the address from the listing.
 
 ## Publishing
 

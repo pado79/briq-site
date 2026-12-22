@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Stop enquiries from Bríq</title>
+<link rel="stylesheet" href="/style.css">
+<!--
+  THE ONE-CLICK OPT-OUT FOR A BROKER WHOSE EMAIL CAME FROM A BROKERS IRELAND DIRECTORY.
+
+  Owner ruling, 22 December 2026: the emails firms publish on insurancebroker.ie and
+  financialbroker.ie are put on their Find a Broker listings in the Bríq app, and every enquiry
+  sent to such an address says so and links here, as https://briq.ie/stop-enquiries/?t=<token>.
+
+  ⚠️ OPENING THIS PAGE CHANGES NOTHING. Mail scanners open every link in a message, so the opt-out
+  happens only when the button is pressed: the script then POSTs the token to the app's
+  broker-email-optout function, which deletes the address from the listing. The page reads one
+  thing, the `t` parameter, checks it is a uuid, and sends it nowhere else.
+
+  The page lives here rather than on the function because Supabase serves a function's HTML as
+  plain text. Irish is provisional (A-REV-2234 to 2241 in the app repository).
+-->
+<style>
+  .ga { margin-top: 1rem; }
+  .stop-button {
+    font: inherit;
+    font-weight: 600;
+    padding: 0.75rem 1.25rem;
+    border: 0;
+    border-radius: 8px;
+    background: #00704a;
+    color: #fff;
+    cursor: pointer;
+  }
+  .stop-button[disabled] { opacity: 0.6; cursor: default; }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="wrap">
+
+<header class="masthead">
+  <h1>Stop enquiries from Bríq</h1>
+  <p class="lede" lang="ga">Cuir stop le fiosruithe ó Bríq</p>
+</header>
+
+<main id="main">
+
+<div id="ask">
+  <p>Your firm's listing in the Bríq app uses the email address you publish on the Brokers Ireland directory, so people using Bríq can send you enquiries. Press the button to stop them. We delete the address from your listing and do not add it again.</p>
+  <p class="ga" lang="ga">Úsáideann liostú do ghnólachta san aip Bríq an seoladh ríomhphoist a fhoilsíonn tú ar eolaire Brokers Ireland, ionas gur féidir le daoine a úsáideann Bríq fiosruithe a sheoladh chugat. Brúigh an cnaipe chun stop a chur leo. Scriosaimid an seoladh ó do liostú agus ní chuirimid ar ais é.</p>
+  <p><button type="button" id="stop" class="stop-button">Stop enquiries / <span lang="ga">Cuir stop le fiosruithe</span></button></p>
+</div>
+
+<div id="done" hidden role="status">
+  <p><strong>Done.</strong> Your email address has been deleted from your Bríq listing, and you will get no more enquiries through Bríq.</p>
+  <p class="ga" lang="ga"><strong>Déanta.</strong> Scriosadh do sheoladh ríomhphoist ó do liostú Bríq, agus ní bhfaighidh tú aon fhiosrú eile trí Bríq.</p>
+</div>
+
+<div id="already" hidden role="status">
+  <p>You have already stopped enquiries. Your email address is no longer on your Bríq listing.</p>
+  <p class="ga" lang="ga">Chuir tú stop le fiosruithe cheana. Níl do sheoladh ríomhphoist ar do liostú Bríq a thuilleadh.</p>
+</div>
+
+<div id="claimed" hidden role="status">
+  <p>Your firm gave us this email address itself, so this link cannot remove it. To change or remove it, email <a href="mailto:support@briq.ie">support@briq.ie</a>.</p>
+  <p class="ga" lang="ga">Thug do ghnólacht an seoladh ríomhphoist seo dúinn féin, mar sin ní féidir leis an nasc seo é a bhaint. Chun é a athrú nó a bhaint, seol ríomhphost chuig <a href="mailto:support@briq.ie">support@briq.ie</a>.</p>
+</div>
+
+<div id="invalid" hidden role="status">
+  <p>This link is not complete or is not one we sent. Open the link in the enquiry email again, or email <a href="mailto:support@briq.ie">support@briq.ie</a> and we will remove the address for you.</p>
+  <p class="ga" lang="ga">Níl an nasc seo iomlán nó ní uainne a tháinig sé. Oscail an nasc sa ríomhphost fiosraithe arís, nó seol ríomhphost chuig <a href="mailto:support@briq.ie">support@briq.ie</a> agus bainfimid an seoladh duit.</p>
+</div>
+
+<div id="error" hidden role="alert">
+  <p>Something went wrong and nothing was changed. Please try again, or email <a href="mailto:support@briq.ie">support@briq.ie</a>.</p>
+  <p class="ga" lang="ga">Chuaigh rud éigin mícheart agus níor athraíodh aon rud. Bain triail eile as, nó seol ríomhphost chuig <a href="mailto:support@briq.ie">support@briq.ie</a>.</p>
+</div>
+
+<p><a href="/privacy/">Privacy Policy</a></p>
+
+</main>
+</div>
+<script>
+(function () {
+  var ENDPOINT = 'https://zjazgasibncqqcxjkwgo.supabase.co/functions/v1/broker-email-optout';
+  var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  var STATES = ['ask', 'done', 'already', 'claimed', 'invalid', 'error'];
+
+  function show(id) {
+    for (var i = 0; i < STATES.length; i++) {
+      document.getElementById(STATES[i]).hidden = STATES[i] !== id;
+    }
+  }
+
+  var token = new URLSearchParams(window.location.search).get('t') || '';
+  if (!UUID.test(token)) {
+    show('invalid');
+    return;
+  }
+
+  var button = document.getElementById('stop');
+
+  // Nothing was changed, so the button stays, for another try.
+  function failed() {
+    show('error');
+    document.getElementById('ask').hidden = false;
+    button.disabled = false;
+  }
+
+  button.addEventListener('click', function () {
+    button.disabled = true;
+    fetch(ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: token })
+    })
+      .then(function (res) {
+        return res.json().then(function (body) { return { ok: res.ok, status: res.status, body: body }; });
+      })
+      .then(function (r) {
+        var result = r.body && r.body.result;
+        if (result === 'opted_out') show('done');
+        else if (result === 'already_opted_out') show('already');
+        else if (result === 'not_directory') show('claimed');
+        else if (result === 'unknown_token') show('invalid');
+        else failed();
+      })
+      .catch(failed);
+  });
+})();
+</script>
+</body>
+</html>
