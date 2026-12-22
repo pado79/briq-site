@@ -16,6 +16,19 @@ exactly as they are committed, and `CNAME` binds the custom domain.
 | https://briq.ie/delete-account/ | `delete-account/index.html` |
 | any unknown path | `404.html` |
 
+Two images are served for the app's broker emails (`send-broker-enquiry` and
+`submit-partner-application`), which a broker usually reads on a desktop and
+scans with a phone:
+
+| Image | File | Encodes |
+| --- | --- | --- |
+| https://briq.ie/qr/google-play.png | `qr/google-play.png` | https://play.google.com/store/apps/details?id=com.briq.app |
+| https://briq.ie/qr/app-store.png | `qr/app-store.png` | https://apps.apple.com/ie/app/id6756368181 |
+
+Both are QR codes at error correction level M, 8 pixels a module with a
+4-module quiet zone. The emails link to these exact URLs, so do not move or
+rename them; regenerate them only if a store link changes.
+
 ## Publishing
 
 **A push to `main` publishes the site.** GitHub Pages serves this branch from
