@@ -355,6 +355,9 @@ AUTH_FORWARDER_MARKERS = (
     ('<div id="retry" hidden>', "the phone arm, with its Open Bríq link"),
     ('<div id="used" hidden>', "the arm for a link Supabase refused"),
     ("if (linkRefused()) {", "the check that stops the forward on a refused link"),
+    # A refused reset link cannot be fixed by signing in, so it has its own text.
+    ('<div id="used-reset" hidden>', "the refused-reset-link text"),
+    ("var isReset = path === 'reset-password';", "the choice of text by path"),
 )
 
 #: Fragments the forwarder must NOT carry. The desktop text is the page's default
@@ -439,6 +442,28 @@ def check_auth_forwarders(root, html_files):
                      "differs from auth/index.html. The three paths are one page "
                      "by design and must stay byte-identical, or a fix lands on "
                      "one route and not the others.")
+
+
+#: Files the app links to from outside this site, so a missing one is a broken link
+#: nobody here would see: the broker enquiry emails carry the two QR images and the
+#: opt-out link. Not HTML, or reached only by URL, so the page walk cannot notice
+#: one that was never created or was deleted.
+REQUIRED_FILES = (
+    ("qr/app-store.png", "the App Store QR image in broker enquiry emails"),
+    ("qr/google-play.png", "the Google Play QR image in broker enquiry emails"),
+    ("stop-enquiries/index.html", "the opt-out page every directory enquiry links to"),
+)
+
+
+def check_required_files(root):
+    """(h) Every file the app's emails link to exists and is not empty."""
+    for rel, what in REQUIRED_FILES:
+        path = os.path.join(root, *rel.split("/"))
+        if not os.path.isfile(path):
+            fail(rel, 1, "MISSING: %s. The app links here, so a missing file is "
+                         "a broken link in a sent email." % what)
+        elif os.path.getsize(path) == 0:
+            fail(rel, 1, "EMPTY: %s." % what)
 
 
 def check_dates(root, html_files):
@@ -1167,6 +1192,7 @@ def main(argv):
 
     check_dates(root, html_files)
     check_auth_forwarders(root, html_files)
+    check_required_files(root)
     if app is None:
         check_recipients(root, html_files, EXPECTED_RECIPIENTS,
                          "from this script's fallback list")

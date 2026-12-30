@@ -63,12 +63,15 @@
   .auth-wrap h1 { margin: 0 0 1rem; }
   .auth-wrap p { margin: 0 0 1rem; }
   .auth-wrap .ga { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid #ccc; }
-  .auth-wrap .quiet { color: #5a5a5a; font-size: 0.95rem; }
+  /* style.css's soft ink, which it measures in both schemes (#5a5a5a was 2.6:1 on the dark
+     page). The fallback is for a page whose style.css failed, which is light. */
+  .auth-wrap .quiet { color: var(--ink-soft, #5a5a5a); font-size: 0.95rem; }
   /* The link colour from style.css, so it keeps that sheet's measured contrast in both schemes.
      44px is the minimum touch target. */
   .auth-wrap a.open-app { display: inline-block; min-height: 44px; padding: 0.7rem 1.25rem;
     border: 2px solid currentColor; border-radius: 0.5rem; font-weight: 600; text-decoration: none; }
-  #waiting[hidden], #retry[hidden], #used[hidden], #stuck[hidden] { display: none; }
+  #waiting[hidden], #retry[hidden], #used[hidden], #stuck[hidden],
+  #used-confirm[hidden], #used-reset[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -85,7 +88,7 @@
   <!-- Shown while the forward is being attempted. Phones only: the script reveals it. -->
   <div id="waiting" hidden>
     <p>Opening Bríq.</p>
-    <p class="ga">Bríq á oscailt.</p>
+    <p class="ga" lang="ga">Bríq á oscailt.</p>
   </div>
 
   <!--
@@ -100,9 +103,9 @@
     <p>If Bríq didn't open, tap the button below.</p>
     <p><a class="open-app" href="#">Open Bríq</a></p>
 
-    <div class="ga">
+    <div class="ga" lang="ga">
       <p>Murar osclaíodh Bríq, tapáil an cnaipe thíos.</p>
-      <p><a class="open-app" href="#" lang="ga">Oscail Bríq</a></p>
+      <p><a class="open-app" href="#">Oscail Bríq</a></p>
     </div>
   </div>
 
@@ -112,10 +115,21 @@
     that has run out of time. Shown on any device, and the page does not forward.
   -->
   <div id="used" hidden>
-    <p>This link has already been used or has expired. If you've already confirmed your email, open Bríq and sign in.</p>
+    <!-- The text follows the path: a refused reset link cannot be fixed by signing in, so it says
+         to ask for a new one. The script shows one of the two; the confirm text is the default. -->
+    <div id="used-confirm">
+      <p>This link has already been used or has expired. If you've already confirmed your email, open Bríq and sign in.</p>
 
-    <div class="ga">
-      <p>Úsáideadh an nasc seo cheana nó tá sé imithe in éag. Má tá do ríomhphost deimhnithe agat cheana, oscail Bríq agus sínigh isteach.</p>
+      <div class="ga" lang="ga">
+        <p>Úsáideadh an nasc seo cheana nó tá sé imithe in éag. Má tá do ríomhphost deimhnithe agat cheana, oscail Bríq agus sínigh isteach.</p>
+      </div>
+    </div>
+    <div id="used-reset" hidden>
+      <p>This reset link has been used or has expired. Ask for a new one in Bríq.</p>
+
+      <div class="ga" lang="ga">
+        <p>Úsáideadh an nasc athshocraithe seo cheana nó tá sé imithe in éag. Iarr ceann nua in Bríq.</p>
+      </div>
     </div>
   </div>
 
@@ -129,7 +143,7 @@
     <p>Open this link on the phone where Bríq is installed.</p>
     <p class="quiet">This link only works inside the app. There is nothing to do on this page.</p>
 
-    <div class="ga">
+    <div class="ga" lang="ga">
       <p>Oscail an nasc seo ar an bhfón ina bhfuil Bríq suiteáilte.</p>
       <p class="quiet">Ní oibríonn an nasc seo ach taobh istigh den aip. Níl aon rud le déanamh ar an leathanach seo.</p>
     </div>
@@ -171,16 +185,20 @@
     return false;
   }
 
-  if (linkRefused()) {
-    // Nothing in the link for the app to use, so no forward: say so, on any device.
-    show('used');
-    return;
-  }
-
   // Everything after /auth/, without a trailing slash. "" for /auth/ itself.
   var path = window.location.pathname
     .replace(/^.*\/auth\/?/, '')
     .replace(/\/+$/, '');
+
+  if (linkRefused()) {
+    // Nothing in the link for the app to use, so no forward: say so, on any device. A reset
+    // link gets the reset text; every other path keeps the confirm text.
+    var isReset = path === 'reset-password';
+    document.getElementById('used-confirm').hidden = isReset;
+    document.getElementById('used-reset').hidden = !isReset;
+    show('used');
+    return;
+  }
 
   var isPhone = /Android|iPhone|iPad|iPod/i.test(window.navigator.userAgent);
 

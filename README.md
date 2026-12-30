@@ -72,8 +72,10 @@ It exits non-zero and prints `file:line: reason` for every failure. It checks
 every `.html` file in the repository for dashes, a missing fada, a list of
 banned claims and stale screen names, internal links that resolve, one skip
 link and one main landmark per page, matching tags, the printed dates, and that
-section 6 of the privacy policy names exactly the app's nine processors. To
-check another copy of the tree, pass its folder as an argument.
+section 6 of the privacy policy names exactly the app's eight processors, and
+that the files the app's emails link to (the two QR images and the
+stop-enquiries page) exist. To check another copy of the tree, pass its folder
+as an argument.
 
 The same script runs in CI on every push and pull request to `main`, from
 `.github/workflows/check-site.yml`.
